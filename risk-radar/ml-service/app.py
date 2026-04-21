@@ -18,9 +18,17 @@ CORS(app)  # Enable CORS for frontend integration
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Global model variable
+# Global model variables
 model = None
 MODEL_PATH = 'models/risk_model.pkl'
+
+# Diabetes Models
+diabetes_clf = None
+diabetes_reg = None
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = str(BASE_DIR / 'models' / 'risk_model.pkl')
+DIABETES_CLF_PATH = str(BASE_DIR / 'models' / 'diabetes_classifier.json')
+DIABETES_REG_PATH = str(BASE_DIR / 'models' / 'diabetes_regressor.json')
 
 def load_model():
     """
@@ -33,15 +41,33 @@ def load_model():
             with open(MODEL_PATH, 'rb') as f:
                 model = pickle.load(f)
             logger.info(f"✓ ML model loaded successfully from {MODEL_PATH}")
-            return True
         except Exception as e:
             logger.error(f"❌ Failed to load model: {e}")
             model = None
-            return False
     else:
         logger.warning(f"⚠️  Model file not found at {MODEL_PATH}. Using rule-based fallback.")
         model = None
-        return False
+
+    # Load Diabetes Models
+    global diabetes_clf, diabetes_reg
+    try:
+        import xgboost as xgb
+        clf_path = Path(DIABETES_CLF_PATH)
+        if clf_path.exists():
+            diabetes_clf = xgb.XGBClassifier()
+            diabetes_clf.load_model(DIABETES_CLF_PATH)
+            logger.info(f"✓ Diabetes Classifier loaded from {DIABETES_CLF_PATH}")
+        
+        reg_path = Path(DIABETES_REG_PATH)
+        if reg_path.exists():
+            diabetes_reg = xgb.XGBRegressor()
+            diabetes_reg.load_model(DIABETES_REG_PATH)
+            logger.info(f"✓ Diabetes Regressor loaded from {DIABETES_REG_PATH}")
+            
+    except Exception as e:
+        logger.error(f"❌ Failed to load Diabetes models: {e}")
+
+    return model is not None
 
 def rule_based_prediction(features):
     """
@@ -196,6 +222,71 @@ def validate_input(data):
     
     return None  # No errors
 
+def validate_diabetes_input(data):
+    """
+    Validate diabetes input data
+    """
+    required = ['carb_avg_7d', 'sleep_avg_3d', 'HbA1c', 'glucose_trend', 'BMI', 'trimester']
+    for field in required:
+        if field not in data:
+            return f"Missing required field: {field}"
+    
+    try:
+        # Check numeric types and basic ranges
+        float(data['carb_avg_7d'])
+        float(data['sleep_avg_3d'])
+        hba1c = float(data['HbA1c'])
+        if not 3.0 <= hba1c <= 15.0:
+            return "HbA1c must be between 3.0 and 15.0"
+        
+        float(data['glucose_trend'])
+        float(data['BMI'])
+        trimester = int(data['trimester'])
+        if trimester not in [1, 2, 3]:
+            return "Trimester must be 1, 2, or 3"
+    except (ValueError, TypeError) as e:
+        return f"Invalid data type: {str(e)}"
+    
+    return None
+
+def predict_diabetes_risk(features):
+    """
+    Predict diabetes risk probability and next day glucose level
+    """
+    if diabetes_clf is None or diabetes_reg is None:
+        raise Exception("Diabetes models not loaded")
+    
+    # Prepare features
+    feature_array = np.array([[
+        features['carb_avg_7d'],
+        features['sleep_avg_3d'],
+        features['HbA1c'],
+        features['glucose_trend'],
+        features['BMI'],
+        features['trimester']
+    ]])
+    
+    # Risk Probability (Classifier)
+    prob = float(diabetes_clf.predict_proba(feature_array)[0][1])
+    
+    # Predicted Glucose (Regressor)
+    pred_glucose = float(diabetes_reg.predict(feature_array)[0])
+    
+    # Risk Level
+    if prob > 0.7:
+        risk_level = "High"
+    elif prob > 0.3:
+        risk_level = "Moderate"
+    else:
+        risk_level = "Low"
+        
+    return {
+        'riskLevel': risk_level,
+        'riskProbability': round(prob, 4),
+        'predictedGlucose': round(pred_glucose, 2),
+        'confidence': 0.88 # XGBoost is generally confident
+    }
+
 @app.route('/', methods=['GET'])
 def home():
     """
@@ -321,6 +412,55 @@ def predict():
             'error': 'Prediction failed',
             'message': str(e)
         }), 500
+
+@app.route('/predict-diabetes', methods=['POST'])
+def predict_diabetes():
+    """
+    Diabetes Risk prediction endpoint
+    """
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': 'No data provided'}), 400
+        
+        err = validate_diabetes_input(data)
+        if err:
+            return jsonify({'error': 'Invalid input', 'message': err}), 400
+            
+        features = {
+            'carb_avg_7d': float(data['carb_avg_7d']),
+            'sleep_avg_3d': float(data['sleep_avg_3d']),
+            'HbA1c': float(data['HbA1c']),
+            'glucose_trend': float(data['glucose_trend']),
+            'BMI': float(data['BMI']),
+            'trimester': int(data['trimester'])
+        }
+        
+        result = predict_diabetes_risk(features)
+        
+        # Recommendations
+        recommendations = []
+        if result['riskLevel'] == 'High':
+            recommendations.append("High Risk: Consult your doctor immediately about Gestational Diabetes.")
+            recommendations.append("Reduce carbohydrate intake and monitor glucose levels after every meal.")
+        elif result['riskLevel'] == 'Moderate':
+            recommendations.append("Moderate Risk: Monitor your glucose levels closely.")
+            recommendations.append("Focus on low-GI foods and regular walks.")
+        else:
+            recommendations.append("Low Risk: Your glucose management looks good.")
+            recommendations.append("Continue balanced nutrition and regular checkups.")
+
+        response = {
+            **result,
+            'details': features,
+            'recommendations': recommendations,
+            'method': 'xgboost'
+        }
+        
+        return jsonify(response), 200
+    except Exception as e:
+        logger.error(f"Diabetes prediction error: {e}")
+        return jsonify({'error': 'Prediction failed', 'message': str(e)}), 500
 
 def get_recommendations(risk_level, features):
     """

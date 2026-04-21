@@ -4,7 +4,7 @@
  * Connects to the Risk-Radar ML service (Python/Flask on port 5001).
  */
 
-const ML_SERVICE_URL = 'http://192.168.0.103:5001'; // Risk-Radar ML service (Flask on port 5001)
+const ML_SERVICE_URL = 'http://192.168.1.3:5001'; // Risk-Radar ML service (Flask on port 5001)
 
 /**
  * Sends eye health parameters to the Risk-Radar ML service
@@ -58,5 +58,38 @@ export async function checkMLServiceHealth() {
         return response.ok;
     } catch {
         return false;
+    }
+}
+/**
+ * Sends health parameters to the Risk-Radar ML service
+ * and returns a diabetes risk assessment result.
+ *
+ * @param {object} params
+ * @returns {Promise<object>} risk assessment result
+ */
+export async function predictDiabetesRisk(params) {
+    try {
+        const response = await fetch(`${ML_SERVICE_URL}/predict-diabetes`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+
+        if (!response.ok) {
+            const err = await response.json();
+            throw new Error(err.message || 'Server error');
+        }
+
+        const result = await response.json();
+        return { success: true, data: result };
+    } catch (error) {
+        if (error.message === 'Network request failed') {
+            return {
+                success: false,
+                error: 'offline',
+                message: 'Could not connect to the Risk-Radar server.',
+            };
+        }
+        return { success: false, error: 'error', message: error.message };
     }
 }

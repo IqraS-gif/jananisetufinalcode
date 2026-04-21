@@ -10,3 +10,9 @@ build/
 .env.*.local
 
 # Subproject ignores are handled by their own .gitignore files
+
+# Firebase / Secrets
+credentials.json
+*-firebase-adminsdk-*.json
+firebase-credentials.json
+google-services.json
