@@ -5,15 +5,20 @@ import * as FileSystem from 'expo-file-system/legacy';
 // Your web app's Firebase configuration
 // IMPORTANT: Please fill in your actual apiKey and appId below.
 const firebaseConfig = {
-
-    apiKey: "AIzaSyARj8sSXGLwaAZpciAbZihVAMGf7jMLPbE",
-    authDomain: "maaa-dc0a2.firebaseapp.com",
-    projectId: "maaa-dc0a2",
-    storageBucket: "maaa-dc0a2.firebasestorage.app",
-    messagingSenderId: "855825754526",
-    appId: "1:855825754526:web:a3fb9e0cb05532f7334e8f",
-    measurementId: "G-GW0LR6FHWS"
+    apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+    authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
+    storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+    appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+    measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID
 };
+
+// Debug log to ensure variables are loaded (only in development)
+if (__DEV__ && !firebaseConfig.apiKey) {
+    console.warn("Firebase API Key is missing! Ensure your .env file has EXPO_PUBLIC_FIREBASE_API_KEY and restart your Expo server with 'npx expo start -c'");
+}
+
 
 
 const app = initializeApp(firebaseConfig);
